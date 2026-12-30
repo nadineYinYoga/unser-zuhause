@@ -2157,6 +2157,218 @@ loadApp = async function () {
   await startRealtime();
 };
 
+
+// NOTIZENBOARD
+
+let notes = [];
+
+pageTitles.notes = "Unsere Notizen";
+
+// Notizen laden
+
+async function loadNotes() {
+  if (!householdId) return;
+
+  const { data, error } = await db
+    .from("notes")
+    .select("*")
+    .eq("household_id", householdId)
+    .order("title");
+
+  if (error) throw error;
+
+  notes = data || [];
+  renderNotes();
+}
+
+// Notizen anzeigen
+
+function renderNotes() {
+  $("notes-list").innerHTML = notes.length
+    ? notes.map(note => `
+      <div class="card">
+        <div class="row space-between">
+          <h3>${escapeHtml(note.title)}</h3>
+
+          <button class="icon-button"
+            onclick="editNote('${note.id}')">
+            ⋯
+          </button>
+        </div>
+
+        <p style="white-space: pre-wrap; overflow-wrap: anywhere;">
+          ${escapeHtml(note.description)}
+        </p>
+      </div>
+    `).join("")
+    : '<div class="empty-state">Noch keine Notizen vorhanden.</div>';
+}
+
+// Notiz erstellen oder bearbeiten
+
+function editNote(id = null) {
+  if (!householdId) {
+    alert("Bitte zuerst den persönlichen Zugangslink öffnen.");
+    return;
+  }
+
+  const note = notes.find(n => n.id === id) || {};
+
+  openDialog(`
+    <h2>${id ? "Notiz bearbeiten" : "Neue Notiz"}</h2>
+
+    <form id="note-form">
+
+      <label>Titel</label>
+      <input id="note-title"
+        value="${escapeHtml(note.title)}"
+        placeholder="Titel deiner Notiz"
+        required>
+
+      <label>Beschreibung</label>
+      <textarea id="note-description"
+        rows="8"
+        placeholder="Deine Gedanken und Ideen ...">${escapeHtml(note.description)}</textarea>
+
+      <button type="submit" class="primary-button">
+        Notiz speichern
+      </button>
+
+      ${id ? `
+        <button type="button" class="danger-button"
+          onclick="deleteNote('${id}')">
+          Notiz löschen
+        </button>
+      ` : ""}
+
+      <button type="button" class="secondary-button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("note-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const button = event.target.querySelector(
+      '[type="submit"]'
+    );
+
+    button.disabled = true;
+
+    try {
+      const title = $("note-title").value.trim();
+
+      if (!title) {
+        throw new Error("Bitte einen Titel eingeben.");
+      }
+
+      const noteData = {
+        title,
+        description: $("note-description").value.trim()
+      };
+
+      let result;
+
+      if (id) {
+        result = await db
+          .from("notes")
+          .update(noteData)
+          .eq("household_id", householdId)
+          .eq("id", id);
+      } else {
+        result = await db
+          .from("notes")
+          .insert({
+            ...noteData,
+            household_id: householdId
+          });
+      }
+
+      if (result.error) throw result.error;
+
+      closeDialog();
+      await loadNotes();
+
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+// Notiz löschen
+
+async function deleteNote(id) {
+  if (!confirm("Diese Notiz wirklich löschen?")) return;
+
+  const { error } = await db
+    .from("notes")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  closeDialog();
+  await loadNotes();
+}
+
+// Notizen aktivieren
+
+$("add-note").onclick = () => editNote();
+
+// Beim Öffnen aktualisieren
+
+document.querySelector(
+  '[data-page="notes"]'
+).addEventListener("click", () => {
+  loadNotes().catch(console.error);
+});
+
+// Gemeinsame Synchronisierung
+
+let notesChannel = null;
+
+async function startNotesRealtime() {
+  if (notesChannel) {
+    await db.removeChannel(notesChannel);
+  }
+
+  notesChannel = db
+    .channel("notes-" + householdId)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "notes"
+    }, () => {
+      loadNotes().catch(console.error);
+    })
+    .subscribe();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && householdId) {
+    loadNotes().catch(console.error);
+  }
+});
+
+// Notizen beim App-Start laden
+
+const loadAppBeforeNotes = loadApp;
+
+loadApp = async function () {
+  await loadAppBeforeNotes();
+  await startNotesRealtime();
+  await loadNotes();
+};
+
 connectHousehold();
 
 // SERVICE WORKER AKTIVIEREN
