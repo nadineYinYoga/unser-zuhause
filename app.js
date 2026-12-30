@@ -1086,7 +1086,382 @@ loadApp = async function () {
   await loadWeeklyMenus();
 };
 
+
+// AUTOMATISCHE EINKAUFSLISTE
+
+let shoppingItems = [];
+let shoppingCategories = [];
+
+function normalizeUnit(quantity, unit) {
+  unit = unit.trim().toLowerCase();
+
+  if (unit === "kg") {
+    return { quantity: quantity * 1000, unit: "g" };
+  }
+
+  if (unit === "l" || unit === "liter") {
+    return { quantity: quantity * 1000, unit: "ml" };
+  }
+
+  if (unit === "dl") {
+    return { quantity: quantity * 100, unit: "ml" };
+  }
+
+  if (unit === "stück" || unit === "stk.") {
+    unit = "Stück";
+  }
+
+  return { quantity, unit };
+}
+
+async function loadShoppingCategories() {
+  const { data, error } = await db
+    .from("shopping_categories")
+    .select("*")
+    .order("sort_order");
+
+  if (error) throw error;
+
+  shoppingCategories = data || [];
+}
+
+// Einkaufsliste laden
+
+async function loadShopping() {
+  const weekStart = dateString(getWeekStart());
+
+  const { data, error } = await db
+    .from("shopping_items")
+    .select("*")
+    .eq("household_id", householdId)
+    .eq("week_start", weekStart);
+
+  if (error) throw error;
+
+  shoppingItems = data || [];
+
+  renderShopping();
+}
+
+// Automatische Zutatenberechnung
+
+async function syncShopping() {
+  const { error } = await db.rpc(
+    "sync_shopping_list",
+    {
+      p_household_id: householdId,
+      p_week_start: dateString(getWeekStart())
+    }
+  );
+
+  if (error) throw error;
+
+  await loadShopping();
+}
+
+function formatQuantity(quantity, unit) {
+  if (quantity == null) return unit || "";
+
+  if (unit === "g" && quantity >= 1000) {
+    quantity /= 1000;
+    unit = "kg";
+  }
+
+  if (unit === "ml" && quantity >= 1000) {
+    quantity /= 1000;
+    unit = "l";
+  }
+
+  return new Intl.NumberFormat("de-CH", {
+    maximumFractionDigits: 3
+  }).format(quantity) + " " + (unit || "");
+}
+
+// Einkaufsliste anzeigen
+
+function renderShopping() {
+  const total = shoppingItems.length;
+
+  const checked = shoppingItems.filter(
+    item => item.checked
+  ).length;
+
+  const progress = total
+    ? checked / total * 100
+    : 0;
+
+  $("shopping-week-label").textContent =
+    $("week-label").textContent;
+
+  $("shopping-progress").innerHTML = `
+    <p class="muted">
+      ${checked} von ${total} Produkten eingekauft
+    </p>
+
+    <div class="progress-track">
+      <div class="progress-fill"
+        style="width:${progress}%">
+      </div>
+    </div>
+  `;
+
+  $("shopping-list").innerHTML =
+    shoppingCategories.map(category => {
+
+      const items = shoppingItems.filter(item =>
+        item.category_id === category.id ||
+        (!item.category_id &&
+          category.name === "Sonstiges")
+      );
+
+      if (!items.length) return "";
+
+      items.sort((a, b) =>
+        Number(a.checked) - Number(b.checked) ||
+        a.name.localeCompare(b.name, "de-CH")
+      );
+
+      return `
+        <div class="shopping-category">
+
+          <h2>${escapeHtml(category.name)}</h2>
+
+          ${items.map(item => `
+            <div class="shopping-item
+              ${item.checked ? "checked" : ""}">
+
+              <input type="checkbox"
+                aria-label="${escapeHtml(item.name)}"
+                ${item.checked ? "checked" : ""}
+                onchange="checkShoppingItem(
+                  '${item.id}', this.checked
+                )">
+
+              <div class="item-name">
+                ${escapeHtml(formatQuantity(
+                  item.quantity, item.unit
+                ))}
+                ${escapeHtml(item.name)}
+              </div>
+
+              ${item.source === "manual" ? `
+                <button class="icon-button"
+                  onclick="editShoppingItem('${item.id}')">
+                  ⋯
+                </button>
+              ` : ""}
+
+            </div>
+          `).join("")}
+
+        </div>
+      `;
+    }).join("") ||
+    '<div class="empty-state">Deine Einkaufsliste ist leer.</div>';
+
+  $("shopping-summary").innerHTML = `
+    <div class="card">
+      <p>${total - checked} offene Produkte</p>
+      <p class="muted">
+        ${checked} von ${total} eingekauft
+      </p>
+
+      <div class="progress-track">
+        <div class="progress-fill"
+          style="width:${progress}%">
+        </div>
+      </div>
+
+      <button class="secondary-button"
+        onclick="showPage('shopping')">
+        Einkaufsliste öffnen
+      </button>
+    </div>
+  `;
+}
+
+// Produkte abhaken
+
+async function checkShoppingItem(id, checked) {
+  const { error } = await db
+    .from("shopping_items")
+    .update({
+      checked,
+      checked_at: checked
+        ? new Date().toISOString()
+        : null,
+      checked_by: checked
+        ? currentUser.id
+        : null
+    })
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+  }
+
+  await loadShopping();
+}
+
+// Eigene Produkte hinzufügen oder bearbeiten
+
+function editShoppingItem(id = null) {
+  const item = shoppingItems.find(
+    i => i.id === id && i.source === "manual"
+  ) || {};
+
+  openDialog(`
+    <h2>${id ? "Produkt bearbeiten" : "Produkt hinzufügen"}</h2>
+
+    <form id="shopping-form">
+
+      <label>Produkt</label>
+      <input id="shopping-name"
+        value="${escapeHtml(item.name)}"
+        placeholder="z. B. Hafermilch" required>
+
+      <label>Menge (optional)</label>
+      <input id="shopping-quantity"
+        type="number" min="0.001" step="any"
+        value="${item.quantity ?? ""}">
+
+      <label>Einheit (optional)</label>
+      <input id="shopping-unit"
+        value="${escapeHtml(item.unit)}"
+        placeholder="g, ml, Stück ...">
+
+      <label>Einkaufsabteilung</label>
+      <select id="shopping-category">
+        ${shoppingCategories.map(category => `
+          <option value="${category.id}"
+            ${category.id === item.category_id
+              ? "selected" : ""}>
+            ${escapeHtml(category.name)}
+          </option>
+        `).join("")}
+      </select>
+
+      <button class="primary-button" type="submit">
+        Speichern
+      </button>
+
+      ${id ? `
+        <button class="danger-button" type="button"
+          onclick="deleteShoppingItem('${id}')">
+          Produkt löschen
+        </button>
+      ` : ""}
+
+      <button class="secondary-button" type="button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("shopping-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const button = event.target.querySelector(
+      '[type="submit"]'
+    );
+
+    button.disabled = true;
+
+    try {
+      const name = $("shopping-name").value.trim();
+
+      if (!name) {
+        throw new Error("Bitte Produktnamen eingeben.");
+      }
+
+      const itemData = {
+        name,
+        quantity:
+          Number($("shopping-quantity").value) || null,
+        unit: $("shopping-unit").value.trim(),
+        category_id:
+          Number($("shopping-category").value)
+      };
+
+      let result;
+
+      if (id) {
+        result = await db
+          .from("shopping_items")
+          .update(itemData)
+          .eq("household_id", householdId)
+          .eq("source", "manual")
+          .eq("id", id);
+      } else {
+        result = await db
+          .from("shopping_items")
+          .insert({
+            ...itemData,
+            household_id: householdId,
+            week_start: dateString(getWeekStart()),
+            source: "manual"
+          });
+      }
+
+      if (result.error) throw result.error;
+
+      closeDialog();
+      await loadShopping();
+
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+// Eigenes Produkt löschen
+
+async function deleteShoppingItem(id) {
+  if (!confirm("Produkt wirklich löschen?")) return;
+
+  const { error } = await db
+    .from("shopping_items")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("source", "manual")
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  closeDialog();
+  await loadShopping();
+}
+
+// Einkaufsliste mit Wochenplanung verbinden
+
+const originalLoadWeek = loadWeek;
+
+loadWeek = async function () {
+  await originalLoadWeek();
+  await syncShopping();
+};
+
+$("add-shopping-item").onclick = () =>
+  editShoppingItem();
+
+loadApp = async function () {
+  showPage(currentPage);
+  await loadShoppingCategories();
+  await loadRecipes();
+  await loadWeek();
+  await loadWeeklyMenus();
+};
+
 connectHousehold();
+
 
 
 
