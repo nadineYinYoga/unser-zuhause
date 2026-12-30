@@ -1905,7 +1905,238 @@ loadApp = async function () {
   await loadTasks();
 };
 
+
+// LIVE-SYNCHRONISIERUNG
+
+let realtimeChannel = null;
+let refreshTimer = null;
+let refreshing = false;
+let pendingRefresh = false;
+
+const pendingTables = new Set();
+
+// Änderungen gesammelt aktualisieren
+
+function scheduleRefresh(table = "all") {
+  pendingTables.add(table);
+
+  clearTimeout(refreshTimer);
+
+  refreshTimer = setTimeout(
+    refreshSharedData,
+    350
+  );
+}
+
+async function refreshSharedData() {
+  if (!householdId) return;
+
+  if (refreshing) {
+    pendingRefresh = true;
+    return;
+  }
+
+  refreshing = true;
+
+  const tables = new Set(pendingTables);
+  pendingTables.clear();
+
+  const all = tables.has("all");
+
+  try {
+
+    if (
+      all ||
+      tables.has("recipes") ||
+      tables.has("ingredients")
+    ) {
+      await loadRecipes();
+    }
+
+    if (
+      all ||
+      tables.has("weekly_menus") ||
+      tables.has("weekly_menu_items") ||
+      tables.has("recipes")
+    ) {
+      await loadWeeklyMenus();
+    }
+
+    if (
+      all ||
+      tables.has("meal_plan") ||
+      tables.has("recipes") ||
+      tables.has("ingredients")
+    ) {
+      await loadWeek();
+
+    } else if (
+      tables.has("shopping_items")
+    ) {
+      await loadShopping();
+    }
+
+    if (
+      all ||
+      tables.has("household_tasks") ||
+      tables.has("task_completions")
+    ) {
+      await loadTasks();
+    }
+
+  } catch (error) {
+    console.error(
+      "Aktualisierung fehlgeschlagen:",
+      error
+    );
+  } finally {
+    refreshing = false;
+
+    if (pendingRefresh || pendingTables.size) {
+      pendingRefresh = false;
+
+      clearTimeout(refreshTimer);
+
+      refreshTimer = setTimeout(
+        refreshSharedData,
+        350
+      );
+    }
+  }
+}
+
+// Echtzeit-Verbindung herstellen
+
+async function startRealtime() {
+  if (realtimeChannel) {
+    await db.removeChannel(realtimeChannel);
+  }
+
+  realtimeChannel = db.channel(
+    "unser-zuhause-" + householdId
+  );
+
+  const tables = [
+    "recipes",
+    "ingredients",
+    "weekly_menus",
+    "weekly_menu_items",
+    "meal_plan",
+    "shopping_items",
+    "household_tasks",
+    "task_completions"
+  ];
+
+  tables.forEach(table => {
+
+    realtimeChannel.on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table,
+        filter: "household_id=eq." + householdId
+      },
+      () => scheduleRefresh(table)
+    );
+
+    realtimeChannel.on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table,
+        filter: "household_id=eq." + householdId
+      },
+      () => scheduleRefresh(table)
+    );
+
+    realtimeChannel.on(
+      "postgres_changes",
+      {
+        event: "DELETE",
+        schema: "public",
+        table
+      },
+      () => scheduleRefresh(table)
+    );
+
+  });
+
+  realtimeChannel.subscribe(status => {
+
+    if (status === "SUBSCRIBED") {
+      setStatus("Mit unserem Zuhause verbunden");
+      scheduleRefresh("all");
+    }
+
+    if (
+      status === "CHANNEL_ERROR" ||
+      status === "TIMED_OUT" ||
+      status === "CLOSED"
+    ) {
+      setStatus("Live-Verbindung unterbrochen");
+    }
+
+  });
+}
+
+// Beim erneuten Öffnen aktualisieren
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+    if (
+      document.visibilityState === "visible" &&
+      householdId
+    ) {
+      scheduleRefresh("all");
+    }
+  }
+);
+
+// Internetverbindung überwachen
+
+window.addEventListener("online", () => {
+  if (householdId) {
+    setStatus("Verbindung wird aktualisiert ...");
+    startRealtime().catch(console.error);
+    scheduleRefresh("all");
+  }
+});
+
+window.addEventListener("offline", () => {
+  setStatus("Keine Internetverbindung");
+});
+
+// Rezeptänderungen mit Wochenplan verbinden
+
+const loadRecipesBeforeSync = loadRecipes;
+
+loadRecipes = async function () {
+  await loadRecipesBeforeSync();
+
+  if (householdId) {
+    scheduleRefresh("meal_plan");
+  }
+};
+
+// App vollständig starten
+
+loadApp = async function () {
+  showPage(currentPage);
+
+  await loadShoppingCategories();
+  await loadRecipes();
+  await loadWeek();
+  await loadWeeklyMenus();
+  await loadTasks();
+
+  await startRealtime();
+};
+
 connectHousehold();
+
 
 
 
