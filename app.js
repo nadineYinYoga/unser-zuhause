@@ -1528,6 +1528,12 @@ function taskCard(task) {
 
           <strong>${escapeHtml(task.name)}</strong>
 
+${task.responsible_person ? `
+  <p style="color: #69866B; font-size: 13px;">
+    Zuständig: ${escapeHtml(task.responsible_person)}
+  </p>
+` : ""}
+
           <p class="muted">
             ${escapeHtml(repeatLabel(task))}
           </p>
@@ -1642,6 +1648,11 @@ function editTask(id = null) {
           task.category || "Allgemein"
         )}">
 
+<label>Zuständig</label>
+<input id="task-responsible"
+  value="${escapeHtml(task.responsible_person)}"
+  placeholder="Name oder Beide">
+
       <label>Nächste Fälligkeit</label>
       <input id="task-due" type="date"
         value="${task.next_due ||
@@ -1722,6 +1733,9 @@ function editTask(id = null) {
       }
 
       const taskData = {
+        
+responsible_person: $("task-responsible").value.trim(),
+
         name,
         description:
           $("task-description").value.trim(),
