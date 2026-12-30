@@ -1460,7 +1460,453 @@ loadApp = async function () {
   await loadWeeklyMenus();
 };
 
+
+// HAUSHALTSPLANER
+
+let householdTasks = [];
+
+function repeatLabel(task) {
+  const n = task.repeat_every;
+
+  if (task.repeat_unit === "none") {
+    return "Einmalig";
+  }
+
+  const labels = {
+    day: ["Täglich", `Alle ${n} Tage`],
+    week: ["Wöchentlich", `Alle ${n} Wochen`],
+    month: ["Monatlich", `Alle ${n} Monate`],
+    year: ["Jährlich", `Alle ${n} Jahre`]
+  };
+
+  return labels[task.repeat_unit]?.[
+    n === 1 ? 0 : 1
+  ] || "";
+}
+
+function formatTaskDate(value) {
+  return new Date(value + "T12:00:00")
+    .toLocaleDateString("de-CH", {
+      day: "numeric",
+      month: "long",
+      year: "numeric"
+    });
+}
+
+async function loadTasks() {
+  const { data, error } = await db
+    .from("household_tasks")
+    .select("*")
+    .eq("household_id", householdId)
+    .order("next_due");
+
+  if (error) throw error;
+
+  householdTasks = data || [];
+
+  renderTasks();
+}
+
+function taskCard(task) {
+  const today = dateString(new Date());
+
+  return `
+    <div class="task-card
+      ${task.active && task.next_due < today
+        ? "overdue" : ""}
+      ${!task.active ? "completed" : ""}">
+
+      <div class="row">
+
+        ${task.active ? `
+          <input type="checkbox"
+            aria-label="Aufgabe erledigen"
+            onchange="completeTask('${task.id}', this)">
+        ` : "✓"}
+
+        <div class="task-content">
+
+          <strong>${escapeHtml(task.name)}</strong>
+
+          <p class="muted">
+            ${escapeHtml(repeatLabel(task))}
+          </p>
+
+          <p class="muted">
+            ${task.active
+              ? formatTaskDate(task.next_due)
+              : "Erledigt"}
+          </p>
+
+          ${task.description ? `
+            <p>${escapeHtml(task.description)}</p>
+          ` : ""}
+
+        </div>
+
+        <button class="icon-button"
+          onclick="editTask('${task.id}')">
+          ⋯
+        </button>
+
+      </div>
+
+    </div>
+  `;
+}
+
+function renderTasks() {
+  const today = dateString(new Date());
+
+  const active = householdTasks.filter(
+    task => task.active
+  );
+
+  const overdue = active.filter(
+    task => task.next_due < today
+  );
+
+  const current = active.filter(
+    task => task.next_due === today
+  );
+
+  const upcoming = active.filter(
+    task => task.next_due > today
+  );
+
+  const days = getWeekDays();
+  const start = dateString(days[0]);
+  const end = dateString(days[6]);
+
+  const weekly = active.filter(task =>
+    task.next_due >= start &&
+    task.next_due <= end
+  );
+
+  const weeklyVisible = active.filter(task =>
+    weekly.includes(task) ||
+    (weekOffset === 0 && task.next_due < today)
+  );
+
+  const sections = [
+    ["overdue-tasks", overdue],
+    ["current-tasks", current],
+    ["upcoming-tasks", upcoming],
+    ["all-tasks", householdTasks],
+    ["weekly-tasks", weeklyVisible]
+  ];
+
+  sections.forEach(([id, tasks]) => {
+    $(id).innerHTML = tasks.length
+      ? tasks.map(taskCard).join("")
+      : '<p class="muted">Keine Aufgaben</p>';
+  });
+}
+
+// Aufgaben erstellen und bearbeiten
+
+function editTask(id = null) {
+  const task = householdTasks.find(
+    t => t.id === id
+  ) || {};
+
+  const units = [
+    ["none", "Einmalig"],
+    ["day", "Tage"],
+    ["week", "Wochen"],
+    ["month", "Monate"],
+    ["year", "Jahre"]
+  ];
+
+  openDialog(`
+    <h2>${id
+      ? "Aufgabe bearbeiten"
+      : "Neue Haushaltsaufgabe"}</h2>
+
+    <form id="task-form">
+
+      <label>Aufgabe</label>
+      <input id="task-name"
+        value="${escapeHtml(task.name)}"
+        placeholder="z. B. Bettwäsche wechseln"
+        required>
+
+      <label>Beschreibung (optional)</label>
+      <textarea id="task-description">${escapeHtml(
+        task.description
+      )}</textarea>
+
+      <label>Kategorie</label>
+      <input id="task-category"
+        value="${escapeHtml(
+          task.category || "Allgemein"
+        )}">
+
+      <label>Nächste Fälligkeit</label>
+      <input id="task-due" type="date"
+        value="${task.next_due ||
+          dateString(new Date())}"
+        required>
+
+      <label>Wiederholung</label>
+      <select id="task-repeat-unit"
+        onchange="updateTaskInterval()">
+
+        ${units.map(([value, label]) => `
+          <option value="${value}"
+            ${value === (task.repeat_unit || "week")
+              ? "selected" : ""}>
+            ${label}
+          </option>
+        `).join("")}
+
+      </select>
+
+      <div id="task-interval-field">
+        <label>Wiederholen alle</label>
+        <input id="task-repeat-every"
+          type="number" min="1" step="1"
+          value="${task.repeat_every || 1}"
+          required>
+      </div>
+
+      <label>
+        <input id="task-active" type="checkbox"
+          ${task.active !== false ? "checked" : ""}>
+        Aufgabe aktiv
+      </label>
+
+      <button class="primary-button" type="submit">
+        Speichern
+      </button>
+
+      ${id ? `
+        <button class="secondary-button"
+          type="button"
+          onclick="postponeTask('${id}')">
+          Aufgabe verschieben
+        </button>
+
+        <button class="danger-button"
+          type="button"
+          onclick="deleteTask('${id}')">
+          Aufgabe löschen
+        </button>
+      ` : ""}
+
+      <button class="secondary-button"
+        type="button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  updateTaskInterval();
+
+  $("task-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const button = event.target.querySelector(
+      '[type="submit"]'
+    );
+
+    button.disabled = true;
+
+    try {
+      const name = $("task-name").value.trim();
+
+      if (!name) {
+        throw new Error("Bitte Aufgabe eingeben.");
+      }
+
+      const taskData = {
+        name,
+        description:
+          $("task-description").value.trim(),
+        category:
+          $("task-category").value.trim()
+          || "Allgemein",
+        next_due: $("task-due").value,
+        repeat_unit: $("task-repeat-unit").value,
+        repeat_every:
+          Number($("task-repeat-every").value) || 1,
+        active: $("task-active").checked
+      };
+
+      let result;
+
+      if (id) {
+        result = await db
+          .from("household_tasks")
+          .update(taskData)
+          .eq("household_id", householdId)
+          .eq("id", id);
+      } else {
+        result = await db
+          .from("household_tasks")
+          .insert({
+            ...taskData,
+            household_id: householdId
+          });
+      }
+
+      if (result.error) throw result.error;
+
+      closeDialog();
+      await loadTasks();
+
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+function updateTaskInterval() {
+  $("task-interval-field").hidden =
+    $("task-repeat-unit").value === "none";
+}
+
+// Aufgabe erledigen
+
+async function completeTask(id, checkbox) {
+  if (!checkbox.checked) return;
+
+  checkbox.disabled = true;
+
+  const task = householdTasks.find(
+    t => t.id === id
+  );
+
+  if (!task) {
+    checkbox.checked = false;
+    checkbox.disabled = false;
+    return;
+  }
+
+  try {
+    const { error } = await db.rpc(
+      "complete_household_task",
+      {
+        p_household_id: householdId,
+        p_task_id: id,
+        p_due_date: task.next_due,
+        p_completed_date: dateString(new Date())
+      }
+    );
+
+    if (error) throw error;
+
+    await loadTasks();
+
+  } catch (error) {
+    alert(error.message);
+    checkbox.checked = false;
+    checkbox.disabled = false;
+  }
+}
+
+// Aufgabe verschieben
+
+function postponeTask(id) {
+  const task = householdTasks.find(
+    t => t.id === id
+  );
+
+  if (!task) return;
+
+  openDialog(`
+    <h2>Aufgabe verschieben</h2>
+
+    <p>${escapeHtml(task.name)}</p>
+
+    <form id="postpone-form">
+
+      <label>Neues Fälligkeitsdatum</label>
+      <input id="postpone-date" type="date"
+        value="${task.next_due}" required>
+
+      <button class="primary-button" type="submit">
+        Verschieben
+      </button>
+
+      <button class="secondary-button"
+        type="button"
+        onclick="editTask('${id}')">
+        Zurück
+      </button>
+
+    </form>
+  `);
+
+  $("postpone-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const { error } = await db
+      .from("household_tasks")
+      .update({
+        next_due: $("postpone-date").value
+      })
+      .eq("household_id", householdId)
+      .eq("id", id);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    closeDialog();
+    await loadTasks();
+  };
+}
+
+// Aufgabe löschen
+
+async function deleteTask(id) {
+  if (!confirm("Aufgabe wirklich löschen?")) {
+    return;
+  }
+
+  const { error } = await db
+    .from("household_tasks")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  closeDialog();
+  await loadTasks();
+}
+
+// Haushaltsplaner aktivieren
+
+$("add-task").onclick = () => editTask();
+
+const loadWeekWithShopping = loadWeek;
+
+loadWeek = async function () {
+  await loadWeekWithShopping();
+  renderTasks();
+};
+
+loadApp = async function () {
+  showPage(currentPage);
+  await loadShoppingCategories();
+  await loadRecipes();
+  await loadWeek();
+  await loadWeeklyMenus();
+  await loadTasks();
+};
+
 connectHousehold();
+
 
 
 
