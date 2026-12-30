@@ -133,4 +133,376 @@ async function loadApp() {
   showPage(currentPage);
 }
 
+
+// REZEPTBIBLIOTHEK
+
+let recipes = [];
+
+const foodCategories = [
+  "Früchte und Gemüse",
+  "Brot und Backwaren",
+  "Käse",
+  "Milchprodukte und Eier",
+  "Fleisch und Fisch",
+  "Teigwaren, Reis und Getreide",
+  "Konserven und Vorratsprodukte",
+  "Saucen, Gewürze und Backzutaten",
+  "Getränke",
+  "Haushalt und Drogerie",
+  "Convenience-Produkte",
+  "Tiefkühlprodukte",
+  "Sonstiges"
+];
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function openDialog(content) {
+  $("dialog-content").innerHTML = content;
+  if (!$("app-dialog").open) {
+    $("app-dialog").showModal();
+  }
+}
+
+function closeDialog() {
+  $("app-dialog").close();
+}
+
+async function loadRecipes() {
+  const { data, error } = await db
+    .from("recipes")
+    .select("*, ingredients(*)")
+    .eq("household_id", householdId)
+    .order("name");
+
+  if (error) throw error;
+
+  recipes = data || [];
+  renderRecipes();
+}
+
+function renderRecipes() {
+  const search = $("recipe-search")
+    .value.toLowerCase().trim();
+
+  const filtered = recipes.filter(recipe =>
+    recipe.name.toLowerCase().includes(search)
+  );
+
+  $("recipe-list").innerHTML = filtered.length
+    ? filtered.map(recipe => `
+      <div class="recipe-card">
+        <button class="secondary-button"
+          onclick="viewRecipe('${recipe.id}')">
+          ${escapeHtml(recipe.name)}
+        </button>
+        <p class="muted">
+          ${recipe.servings} Portionen
+          ${recipe.preparation_minutes
+            ? " · " + recipe.preparation_minutes + " Min."
+            : ""}
+        </p>
+        <p>${escapeHtml(recipe.description)}</p>
+      </div>
+    `).join("")
+    : `<div class="empty-state">
+        Noch keine passenden Rezepte vorhanden.
+       </div>`;
+}
+
+// Zutatenfelder
+
+function ingredientRow(ingredient = {}) {
+  return `
+    <div class="ingredient-row card">
+
+      <label>Zutat</label>
+      <input class="ingredient-name"
+        value="${escapeHtml(ingredient.name)}"
+        placeholder="z. B. Tomaten" required>
+
+      <label>Menge</label>
+      <input class="ingredient-quantity"
+        type="number" min="0.001" step="any"
+        value="${ingredient.quantity ?? ""}" required>
+
+      <label>Einheit</label>
+      <input class="ingredient-unit"
+        value="${escapeHtml(ingredient.unit)}"
+        placeholder="g, ml, Stück, EL ..." required>
+
+      <label>Einkaufsabteilung</label>
+      <select class="ingredient-category">
+        ${foodCategories.map(category => `
+          <option
+            ${category === (ingredient.category || "Sonstiges")
+              ? "selected" : ""}>
+            ${escapeHtml(category)}
+          </option>
+        `).join("")}
+      </select>
+
+      <button type="button" class="danger-button"
+        onclick="this.closest('.ingredient-row').remove()">
+        Zutat entfernen
+      </button>
+
+    </div>
+  `;
+}
+
+// Rezept erstellen oder bearbeiten
+
+function editRecipe(id = null) {
+  const recipe = recipes.find(r => r.id === id) || {};
+
+  openDialog(`
+    <h2>${id ? "Rezept bearbeiten" : "Neues Rezept"}</h2>
+
+    <form id="recipe-form">
+
+      <label>Rezeptname</label>
+      <input id="recipe-name"
+        value="${escapeHtml(recipe.name)}" required>
+
+      <label>Kurzbeschreibung</label>
+      <textarea id="recipe-description">${escapeHtml(
+        recipe.description
+      )}</textarea>
+
+      <label>Portionen</label>
+      <input id="recipe-servings" type="number"
+        min="1" step="1"
+        value="${recipe.servings || 2}" required>
+
+      <label>Zubereitungszeit in Minuten</label>
+      <input id="recipe-time" type="number"
+        min="1" step="1"
+        value="${recipe.preparation_minutes || ""}">
+
+      <label>Kategorie</label>
+      <input id="recipe-category"
+        value="${escapeHtml(recipe.category)}"
+        placeholder="z. B. Pasta, Salat, Frühstück">
+
+      <h2>Zutaten</h2>
+
+      <div id="ingredient-fields">
+        ${(recipe.ingredients || [])
+          .map(ingredientRow).join("")}
+      </div>
+
+      <button type="button" class="secondary-button"
+        onclick="addIngredientField()">
+        + Zutat hinzufügen
+      </button>
+
+      <label>Zubereitung</label>
+      <textarea id="recipe-instructions"
+        rows="8">${escapeHtml(recipe.instructions)}</textarea>
+
+      <button type="submit" class="primary-button">
+        Rezept speichern
+      </button>
+
+      <button type="button" class="secondary-button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("recipe-form").addEventListener("submit", event => {
+    event.preventDefault();
+    saveRecipe(id);
+  });
+}
+
+function addIngredientField() {
+  $("ingredient-fields").insertAdjacentHTML(
+    "beforeend",
+    ingredientRow()
+  );
+}
+
+// Rezept speichern
+
+async function saveRecipe(id) {
+  const submitButton = $("recipe-form")
+    .querySelector('[type="submit"]');
+
+  submitButton.disabled = true;
+
+  try {
+    if (!householdId) {
+      throw new Error("Kein Haushaltszugang vorhanden.");
+    }
+
+    const recipe = {
+      household_id: householdId,
+      name: $("recipe-name").value.trim(),
+      description: $("recipe-description").value.trim(),
+      servings: Number($("recipe-servings").value),
+      preparation_minutes:
+        Number($("recipe-time").value) || null,
+      category: $("recipe-category").value.trim(),
+      instructions: $("recipe-instructions").value.trim()
+    };
+
+    const ingredients = Array.from(
+      document.querySelectorAll(".ingredient-row")
+    ).map(row => ({
+      name: row.querySelector(".ingredient-name").value.trim(),
+      quantity: Number(
+        row.querySelector(".ingredient-quantity").value
+      ),
+      unit: row.querySelector(".ingredient-unit").value.trim(),
+      category: row.querySelector(".ingredient-category").value
+    }));
+
+    if (!recipe.name || ingredients.some(i =>
+      !i.name || !i.unit || !(i.quantity > 0)
+    )) {
+      throw new Error("Bitte alle Pflichtfelder ausfüllen.");
+    }
+
+    const { error } = await db.rpc("save_recipe", {
+      p_recipe_id: id,
+      p_recipe: recipe,
+      p_ingredients: ingredients
+    });
+
+    if (error) throw error;
+
+    closeDialog();
+    await loadRecipes();
+
+  } catch (error) {
+    alert("Speichern fehlgeschlagen: " + error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+// Rezept anzeigen
+
+function viewRecipe(id) {
+  const recipe = recipes.find(r => r.id === id);
+
+  if (!recipe) return;
+
+  openDialog(`
+    <h2>${escapeHtml(recipe.name)}</h2>
+
+    <p>${escapeHtml(recipe.description)}</p>
+
+    <p class="muted">
+      ${recipe.preparation_minutes
+        ? recipe.preparation_minutes + " Minuten"
+        : ""}
+    </p>
+
+    <label>Anzahl Portionen</label>
+
+    <input type="number" min="1" step="1"
+      id="view-servings" value="${recipe.servings}"
+      oninput="scaleIngredients('${id}')">
+
+    <h2>Zutaten</h2>
+    <div id="scaled-ingredients"></div>
+
+    <h2>Zubereitung</h2>
+    <p style="white-space: pre-wrap">${escapeHtml(
+      recipe.instructions
+    )}</p>
+
+    <div class="actions">
+
+      <button class="secondary-button"
+        onclick="editRecipe('${id}')">
+        Bearbeiten
+      </button>
+
+      <button class="danger-button"
+        onclick="deleteRecipe('${id}')">
+        Löschen
+      </button>
+
+      <button class="secondary-button"
+        onclick="closeDialog()">
+        Schliessen
+      </button>
+
+    </div>
+  `);
+
+  scaleIngredients(id);
+}
+
+function scaleIngredients(id) {
+  const recipe = recipes.find(r => r.id === id);
+  const portions = Math.max(
+    1, Number($("view-servings").value) || 1
+  );
+
+  const factor = portions / recipe.servings;
+
+  $("scaled-ingredients").innerHTML =
+    (recipe.ingredients || []).map(ingredient => `
+      <div class="card">
+        ${new Intl.NumberFormat("de-CH", {
+          maximumFractionDigits: 3
+        }).format(ingredient.quantity * factor)}
+        ${escapeHtml(ingredient.unit)}
+        ${escapeHtml(ingredient.name)}
+      </div>
+    `).join("");
+}
+
+// Rezept löschen
+
+async function deleteRecipe(id) {
+  if (!confirm(
+    "Rezept wirklich löschen? Es wird auch aus " +
+    "zugehörigen Menüplanungen entfernt."
+  )) return;
+
+  const { error } = await db
+    .from("recipes")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  closeDialog();
+  await loadRecipes();
+}
+
+// Rezeptbibliothek aktivieren
+
+$("recipe-search").addEventListener(
+  "input", renderRecipes
+);
+
+$("add-recipe").addEventListener(
+  "click", () => editRecipe()
+);
+
+loadApp = async function () {
+  showPage(currentPage);
+  await loadRecipes();
+};
+
 connectHousehold();
+
