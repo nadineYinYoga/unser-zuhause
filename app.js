@@ -504,5 +504,316 @@ loadApp = async function () {
   await loadRecipes();
 };
 
+
+// WOCHENPLANER
+
+let weekOffset = 0;
+let plannedMeals = [];
+
+function dateString(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0")
+  ].join("-");
+}
+
+function getWeekStart() {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+
+  const day = date.getDay();
+  const difference = day === 0 ? -6 : 1 - day;
+
+  date.setDate(
+    date.getDate() + difference + weekOffset * 7
+  );
+
+  return date;
+}
+
+function getWeekDays() {
+  const start = getWeekStart();
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + index);
+    return date;
+  });
+}
+
+async function loadWeek() {
+  const days = getWeekDays();
+
+  const { data, error } = await db
+    .from("meal_plan")
+    .select("*")
+    .eq("household_id", householdId)
+    .gte("meal_date", dateString(days[0]))
+    .lte("meal_date", dateString(days[6]))
+    .order("sort_order");
+
+  if (error) throw error;
+
+  plannedMeals = data || [];
+
+  renderWeek();
+}
+
+function renderWeek() {
+  const days = getWeekDays();
+
+  const format = date =>
+    date.toLocaleDateString("de-CH", {
+      day: "numeric",
+      month: "short"
+    });
+
+  $("week-label").textContent =
+    format(days[0]) + " bis " + format(days[6]);
+
+  $("week-calendar").innerHTML = days.map(date => {
+    const key = dateString(date);
+
+    const meals = plannedMeals.filter(
+      meal => meal.meal_date === key
+    );
+
+    return `
+      <div class="day-card
+        ${key === dateString(new Date()) ? "today" : ""}">
+
+        <div class="day-date">
+          ${date.getDate()}
+        </div>
+
+        <div class="day-content">
+
+          <div class="row space-between">
+            <span class="day-name">
+              ${date.toLocaleDateString("de-CH", {
+                weekday: "long"
+              })}
+            </span>
+
+            <button class="icon-button"
+              onclick="addMeal('${key}')">
+              +
+            </button>
+          </div>
+
+          ${meals.length ? meals.map(meal => {
+            const recipe = recipes.find(
+              r => r.id === meal.recipe_id
+            );
+
+            return `
+              <div class="meal-item">
+
+                <div>
+                  <button class="secondary-button"
+                    onclick="viewRecipe('${meal.recipe_id}')">
+                    ${escapeHtml(recipe?.name || "Rezept")}
+                  </button>
+
+                  <p class="muted">
+                    ${meal.servings} Portionen
+                  </p>
+                </div>
+
+                <button class="icon-button"
+                  onclick="editMeal('${meal.id}')">
+                  ⋯
+                </button>
+
+              </div>
+            `;
+          }).join("") :
+          '<p class="muted">Noch nichts geplant</p>'}
+
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// Mahlzeit hinzufügen
+
+function addMeal(date) {
+  if (!recipes.length) {
+    alert("Erstelle zuerst ein Rezept.");
+    showPage("recipes");
+    return;
+  }
+
+  openDialog(`
+    <h2>Mahlzeit hinzufügen</h2>
+
+    <form id="meal-form">
+
+      <label>Rezept</label>
+      <select id="meal-recipe">
+        ${recipes.map(recipe => `
+          <option value="${recipe.id}">
+            ${escapeHtml(recipe.name)}
+          </option>
+        `).join("")}
+      </select>
+
+      <label>Datum</label>
+      <input id="meal-date" type="date"
+        value="${date}" required>
+
+      <label>Portionen</label>
+      <input id="meal-servings" type="number"
+        min="1" step="1" value="2" required>
+
+      <button class="primary-button" type="submit">
+        Hinzufügen
+      </button>
+
+      <button class="secondary-button" type="button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("meal-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const button = event.target.querySelector(
+      '[type="submit"]'
+    );
+
+    button.disabled = true;
+
+    try {
+      const { error } = await db
+        .from("meal_plan")
+        .insert({
+          household_id: householdId,
+          recipe_id: $("meal-recipe").value,
+          meal_date: $("meal-date").value,
+          servings: Number($("meal-servings").value)
+        });
+
+      if (error) throw error;
+
+      closeDialog();
+      await loadWeek();
+
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+// Mahlzeit bearbeiten oder verschieben
+
+function editMeal(id) {
+  const meal = plannedMeals.find(m => m.id === id);
+
+  if (!meal) return;
+
+  openDialog(`
+    <h2>Mahlzeit bearbeiten</h2>
+
+    <form id="edit-meal-form">
+
+      <label>Datum ändern</label>
+      <input id="new-meal-date" type="date"
+        value="${meal.meal_date}" required>
+
+      <label>Portionen</label>
+      <input id="new-meal-servings" type="number"
+        min="1" step="1"
+        value="${meal.servings}" required>
+
+      <button class="primary-button" type="submit">
+        Änderungen speichern
+      </button>
+
+      <button class="danger-button" type="button"
+        onclick="removeMeal('${id}')">
+        Aus Wochenplan entfernen
+      </button>
+
+      <button class="secondary-button" type="button"
+        onclick="closeDialog()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("edit-meal-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const { error } = await db
+      .from("meal_plan")
+      .update({
+        meal_date: $("new-meal-date").value,
+        servings: Number(
+          $("new-meal-servings").value
+        )
+      })
+      .eq("household_id", householdId)
+      .eq("id", id);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    closeDialog();
+    await loadWeek();
+  };
+}
+
+async function removeMeal(id) {
+  if (!confirm("Mahlzeit aus dem Wochenplan entfernen?")) {
+    return;
+  }
+
+  const { error } = await db
+    .from("meal_plan")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  closeDialog();
+  await loadWeek();
+}
+
+// Zwischen Wochen wechseln
+
+$("previous-week").onclick = async () => {
+  weekOffset--;
+  await loadWeek();
+};
+
+$("next-week").onclick = async () => {
+  weekOffset++;
+  await loadWeek();
+};
+
+// App laden
+
+loadApp = async function () {
+  showPage(currentPage);
+  await loadRecipes();
+  await loadWeek();
+};
+
 connectHousehold();
+
 
