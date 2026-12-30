@@ -814,6 +814,279 @@ loadApp = async function () {
   await loadWeek();
 };
 
+
+// WOCHENMENÜS
+
+let weeklyMenus = [];
+
+async function loadWeeklyMenus() {
+  const { data, error } = await db
+    .from("weekly_menus")
+    .select("*, weekly_menu_items(*)")
+    .eq("household_id", householdId)
+    .order("name");
+
+  if (error) throw error;
+
+  weeklyMenus = data || [];
+}
+
+function chooseWeeklyMenu() {
+  openDialog(`
+    <h2>Wochenmenüs</h2>
+
+    <button class="primary-button"
+      onclick="saveWeekAsMenu()">
+      + Aktuelle Woche als Vorlage speichern
+    </button>
+
+    ${weeklyMenus.length
+      ? weeklyMenus.map(menu => `
+        <div class="card">
+
+          <h3>${escapeHtml(menu.name)}</h3>
+
+          <p class="muted">
+            ${menu.weekly_menu_items.length} Mahlzeiten
+          </p>
+
+          <div class="actions">
+
+            <button class="secondary-button"
+              onclick="applyWeeklyMenu('${menu.id}')">
+              Übernehmen
+            </button>
+
+            <button class="danger-button"
+              onclick="deleteWeeklyMenu('${menu.id}')">
+              Löschen
+            </button>
+
+          </div>
+        </div>
+      `).join("")
+      : '<p class="muted">Noch keine Vorlagen vorhanden.</p>'
+    }
+
+    <button class="secondary-button"
+      onclick="closeDialog()">
+      Schliessen
+    </button>
+  `);
+}
+
+// Aktuelle Woche als Vorlage speichern
+
+function saveWeekAsMenu() {
+  if (!plannedMeals.length) {
+    alert("Plane zuerst einige Mahlzeiten ein.");
+    return;
+  }
+
+  openDialog(`
+    <h2>Wochenmenü speichern</h2>
+
+    <form id="menu-form">
+
+      <label>Name des Wochenmenüs</label>
+      <input id="menu-name"
+        placeholder="z. B. Schnelle Alltagsküche"
+        required>
+
+      <label>Beschreibung</label>
+      <textarea id="menu-description"></textarea>
+
+      <button class="primary-button" type="submit">
+        Vorlage speichern
+      </button>
+
+      <button class="secondary-button" type="button"
+        onclick="chooseWeeklyMenu()">
+        Abbrechen
+      </button>
+
+    </form>
+  `);
+
+  $("menu-form").onsubmit = async event => {
+    event.preventDefault();
+
+    const button = event.target.querySelector(
+      '[type="submit"]'
+    );
+
+    button.disabled = true;
+
+    try {
+      const name = $("menu-name").value.trim();
+
+      if (!name) {
+        throw new Error("Bitte einen Namen eingeben.");
+      }
+
+      const { data: menu, error } = await db
+        .from("weekly_menus")
+        .insert({
+          household_id: householdId,
+          name,
+          description: $("menu-description").value.trim()
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      const days = getWeekDays().map(dateString);
+
+      const items = plannedMeals.map(meal => ({
+        household_id: householdId,
+        weekly_menu_id: menu.id,
+        recipe_id: meal.recipe_id,
+        weekday: days.indexOf(meal.meal_date) + 1,
+        servings: meal.servings
+      }));
+
+      const result = await db
+        .from("weekly_menu_items")
+        .insert(items);
+
+      if (result.error) {
+        await db.from("weekly_menus")
+          .delete()
+          .eq("household_id", householdId)
+          .eq("id", menu.id);
+
+        throw result.error;
+      }
+
+      await loadWeeklyMenus();
+      chooseWeeklyMenu();
+
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+// Wochenmenü übernehmen
+
+function applyWeeklyMenu(id) {
+  const menu = weeklyMenus.find(m => m.id === id);
+
+  if (!menu) return;
+
+  const days = getWeekDays();
+
+  openDialog(`
+    <h2>${escapeHtml(menu.name)}</h2>
+
+    <p>${escapeHtml(menu.description)}</p>
+
+    ${days.map((date, index) => `
+      <div class="card">
+        <strong>
+          ${date.toLocaleDateString("de-CH", {
+            weekday: "long"
+          })}
+        </strong>
+
+        ${menu.weekly_menu_items
+          .filter(item => item.weekday === index + 1)
+          .map(item => `
+            <p>
+              ${escapeHtml(
+                recipes.find(r => r.id === item.recipe_id)
+                  ?.name || "Rezept"
+              )}
+            </p>
+          `).join("")}
+      </div>
+    `).join("")}
+
+    <button class="primary-button"
+      onclick="insertWeeklyMenu('${id}', false)">
+      Zu bestehender Planung hinzufügen
+    </button>
+
+    <button class="secondary-button"
+      onclick="insertWeeklyMenu('${id}', true)">
+      Bestehende Wochenplanung ersetzen
+    </button>
+
+    <button class="secondary-button"
+      onclick="chooseWeeklyMenu()">
+      Zurück
+    </button>
+  `);
+}
+
+let applyingMenu = false;
+
+async function insertWeeklyMenu(id, replace) {
+  if (applyingMenu) return;
+
+  if (replace && !confirm(
+    "Bestehende Mahlzeiten dieser Woche ersetzen?"
+  )) return;
+
+  applyingMenu = true;
+
+  try {
+    const { error } = await db.rpc("apply_weekly_menu", {
+      p_household_id: householdId,
+      p_menu_id: id,
+      p_week_start: dateString(getWeekStart()),
+      p_replace: replace
+    });
+
+    if (error) throw error;
+
+    closeDialog();
+    await loadWeek();
+
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    applyingMenu = false;
+  }
+}
+
+// Vorlage löschen
+
+async function deleteWeeklyMenu(id) {
+  if (!confirm("Diese Vorlage wirklich löschen?")) {
+    return;
+  }
+
+  const { error } = await db
+    .from("weekly_menus")
+    .delete()
+    .eq("household_id", householdId)
+    .eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  await loadWeeklyMenus();
+  chooseWeeklyMenu();
+}
+
+// Wochenmenüs aktivieren
+
+$("choose-menu").onclick = chooseWeeklyMenu;
+
+loadApp = async function () {
+  showPage(currentPage);
+  await loadRecipes();
+  await loadWeek();
+  await loadWeeklyMenus();
+};
+
 connectHousehold();
+
 
 
