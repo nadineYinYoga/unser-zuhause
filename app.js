@@ -1484,13 +1484,21 @@ function repeatLabel(task) {
   ] || "";
 }
 
+
 function formatTaskDate(value) {
-  return new Date(value + "T12:00:00")
-    .toLocaleDateString("de-CH", {
-      day: "numeric",
-      month: "long",
-      year: "numeric"
-    });
+  const date = new Date(value + "T12:00:00");
+
+  const weekday = date.toLocaleDateString("de-CH", {
+    weekday: "long"
+  });
+
+  const formattedDate = date.toLocaleDateString("de-CH", {
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+
+  return weekday + ", " + formattedDate;
 }
 
 async function loadTasks() {
