@@ -1,0 +1,435 @@
+
+:root {
+  --background: #F6F5F0;
+  --surface: #FFFFFF;
+  --primary: #69866B;
+  --primary-light: #E2E9DE;
+  --text: #34483A;
+  --muted: #858B82;
+  --border: #E3E5DE;
+  --danger: #A65F50;
+  --radius: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, input, select, textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Kopfbereich */
+
+.app-header {
+  max-width: 700px;
+  margin: auto;
+  padding: 28px 20px 12px;
+  padding-top: calc(28px + env(safe-area-inset-top));
+}
+
+.app-name {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 5px 0;
+  font-size: 29px;
+  font-weight: 600;
+  letter-spacing: -0.8px;
+}
+
+h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 25px 0 12px;
+}
+
+h3 {
+  font-size: 15px;
+  margin: 0 0 5px;
+}
+
+p {
+  margin: 5px 0;
+}
+
+#connection-status {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Hauptbereich */
+
+#app {
+  max-width: 700px;
+  margin: auto;
+  padding: 8px 20px;
+  padding-bottom: calc(110px + env(safe-area-inset-bottom));
+}
+
+.page {
+  width: 100%;
+}
+
+/* Buttons */
+
+.primary-button {
+  width: 100%;
+  background: var(--primary-light);
+  color: var(--text);
+  border: none;
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-weight: 500;
+  margin: 8px 0 16px;
+}
+
+.primary-button:hover {
+  background: #D6E2D1;
+}
+
+.secondary-button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.icon-button {
+  background: transparent;
+  color: var(--primary);
+  border: none;
+  padding: 8px;
+  font-size: 20px;
+}
+
+.danger-button {
+  background: transparent;
+  color: var(--danger);
+  border: none;
+  padding: 10px;
+}
+
+/* Wochenplanung */
+
+.week-navigation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.week-navigation h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.week-navigation button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 28px;
+  padding: 4px 14px;
+}
+
+.day-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 15px;
+  margin-bottom: 8px;
+}
+
+.day-date {
+  background: var(--background);
+  border-radius: 10px;
+  min-width: 45px;
+  padding: 8px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.day-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.day-name {
+  font-weight: 600;
+}
+
+.today {
+  border: 1px solid var(--primary);
+}
+
+.meal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: 14px;
+}
+
+/* Karten und Listen */
+
+.card, .recipe-card, .task-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 9px;
+}
+
+.recipe-card {
+  cursor: pointer;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.empty-state {
+  padding: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.space-between {
+  justify-content: space-between;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Einkaufsliste */
+
+.shopping-category {
+  margin-top: 20px;
+}
+
+.shopping-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+}
+
+.shopping-item.checked {
+  opacity: 0.55;
+}
+
+.shopping-item.checked .item-name {
+  text-decoration: line-through;
+}
+
+.item-name {
+  flex: 1;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.progress-track {
+  height: 7px;
+  background: var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 20px;
+  transition: width 0.2s;
+}
+
+/* Haushaltsaufgaben */
+
+.task-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.task-content {
+  flex: 1;
+}
+
+.overdue {
+  color: var(--danger);
+}
+
+.completed {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+/* Eingabefelder */
+
+input:not([type="checkbox"]),
+select,
+textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--primary-light);
+  border-color: var(--primary);
+}
+
+textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+label {
+  display: block;
+  margin: 12px 0 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#recipe-search {
+  margin-bottom: 8px;
+}
+
+/* Dialogfenster */
+
+dialog {
+  width: calc(100% - 30px);
+  max-width: 500px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  border: none;
+  border-radius: 22px;
+  background: var(--background);
+  color: var(--text);
+  padding: 24px;
+  box-shadow: 0 10px 40px #00000020;
+}
+
+dialog::backdrop {
+  background: #25382B55;
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+/* Untere Navigation */
+
+.bottom-navigation {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 10px 5px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+.nav-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  max-width: 175px;
+  padding: 5px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.nav-button svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-button.active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+@media (min-width: 700px) {
+  .app-header {
+    padding-top: 40px;
+  }
+
+  #app {
+    padding-top: 16px;
+  }
+}
