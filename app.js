@@ -1134,7 +1134,9 @@ async function loadShopping() {
     .from("shopping_items")
     .select("*")
     .eq("household_id", householdId)
-    .eq("week_start", weekStart);
+
+.or(`week_start.eq.${weekStart},and(source.eq.manual,checked.eq.false)`);
+
 
   if (error) throw error;
 
@@ -1285,8 +1287,15 @@ function renderShopping() {
 async function checkShoppingItem(id, checked) {
   const { error } = await db
     .from("shopping_items")
-    .update({
-      checked,
+
+.update({
+  ...(checked && shoppingItems.find(
+    item => item.id === id
+  )?.source === "manual"
+    ? { week_start: dateString(getWeekStart()) }
+    : {}),
+  checked,
+
       checked_at: checked
         ? new Date().toISOString()
         : null,
