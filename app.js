@@ -187,6 +187,23 @@ async function loadRecipes() {
   renderRecipes();
 }
 
+
+function getRecipeGroup(recipe) {
+  const category = String(
+    recipe.category || ""
+  ).trim().toLowerCase();
+
+  if (category === "apéro" || category === "apero") {
+    return "Apéro";
+  }
+
+  if (category === "sonstiges") {
+    return "Sonstiges";
+  }
+
+  return "Hauptgang";
+}
+
 function renderRecipes() {
   const search = $("recipe-search")
     .value.toLowerCase().trim();
@@ -195,26 +212,42 @@ function renderRecipes() {
     recipe.name.toLowerCase().includes(search)
   );
 
-  $("recipe-list").innerHTML = filtered.length
-    ? filtered.map(recipe => `
-      <div class="recipe-card">
-        <button class="secondary-button"
-          onclick="viewRecipe('${recipe.id}')">
-          ${escapeHtml(recipe.name)}
-        </button>
-        <p class="muted">
-          ${recipe.servings} Portionen
-          ${recipe.preparation_minutes
-            ? " · " + recipe.preparation_minutes + " Min."
-            : ""}
-        </p>
-        <p>${escapeHtml(recipe.description)}</p>
-      </div>
-    `).join("")
-    : `<div class="empty-state">
-        Noch keine passenden Rezepte vorhanden.
-       </div>`;
+  const groups = [
+    "Hauptgang",
+    "Apéro",
+    "Sonstiges"
+  ];
+
+  $("recipe-list").innerHTML = groups.map(group => {
+    const items = filtered.filter(recipe =>
+      getRecipeGroup(recipe) === group
+    );
+
+    return `
+      <h2>${group}</h2>
+
+      ${items.length
+        ? items.map(recipe => `
+          <div class="recipe-card"
+            onclick="viewRecipe('${recipe.id}')">
+
+            <h3>${escapeHtml(recipe.name)}</h3>
+
+            <p class="muted">
+              ${recipe.servings} Portionen
+              ${recipe.preparation_minutes
+                ? " · " + recipe.preparation_minutes + " Min."
+                : ""}
+            </p>
+
+          </div>
+        `).join("")
+        : '<p class="muted">Keine Rezepte vorhanden.</p>'
+      }
+    `;
+  }).join("");
 }
+
 
 // Zutatenfelder
 
@@ -286,10 +319,17 @@ function editRecipe(id = null) {
         min="1" step="1"
         value="${recipe.preparation_minutes || ""}">
 
-      <label>Kategorie</label>
-      <input id="recipe-category"
-        value="${escapeHtml(recipe.category)}"
-        placeholder="z. B. Pasta, Salat, Frühstück">
+<label>Kategorie</label>
+<select id="recipe-category">
+  ${["Hauptgang", "Apéro", "Sonstiges"]
+    .map(category => `
+      <option value="${category}"
+        ${category === getRecipeGroup(recipe)
+          ? "selected" : ""}>
+        ${category}
+      </option>
+    `).join("")}
+</select>
 
       <h2>Zutaten</h2>
 
