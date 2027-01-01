@@ -1618,6 +1618,43 @@ ${task.responsible_person ? `
   `;
 }
 
+function compactTaskCard(task) {
+  const date = new Date(task.next_due + "T12:00:00");
+
+  const weekdays = [
+    "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"
+  ];
+
+  const shortDate =
+    weekdays[date.getDay()] + " " +
+    String(date.getDate()).padStart(2, "0") + "." +
+    String(date.getMonth() + 1).padStart(2, "0");
+
+  return `
+    <div class="card row" style="padding: 10px 12px;">
+
+      <input type="checkbox"
+        aria-label="Aufgabe erledigen"
+        onchange="completeTask('${task.id}', this)">
+
+      <span class="muted"
+        style="white-space: nowrap;">
+        ${shortDate}
+      </span>
+
+      <span style="flex: 1;">
+        ${escapeHtml(task.name)}
+      </span>
+
+      <button class="icon-button"
+        onclick="editTask('${task.id}')">
+        ⋯
+      </button>
+
+    </div>
+  `;
+}
+
 function renderTasks() {
   const today = dateString(new Date());
 
@@ -1661,7 +1698,13 @@ function renderTasks() {
 
   sections.forEach(([id, tasks]) => {
     $(id).innerHTML = tasks.length
-      ? tasks.map(taskCard).join("")
+
+? tasks.map(task =>
+    id === "weekly-tasks"
+      ? compactTaskCard(task)
+      : taskCard(task)
+  ).join("")
+
       : '<p class="muted">Keine Aufgaben</p>';
   });
 }
